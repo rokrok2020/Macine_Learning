@@ -111,3 +111,17 @@ def make_features(sensed: pd.DataFrame, medians: pd.DataFrame | None = None) -> 
 
     keep = ["location", "date"] + FEATURES + (["RainTomorrow"] if "RainTomorrow" in out.columns else [])
     return out[keep].reset_index(drop=True)
+
+
+# The 6 cities, in a fixed order, as 0/1 columns (one-hot). Fixed here so that a test file
+# with only some of the cities still gets the same columns in the same order.
+CITIES = ["berlin", "london", "new_york", "sydney", "tokyo", "vancouver"]
+CITY_COLUMNS = [f"city_{c}" for c in CITIES]
+MODEL_INPUTS = FEATURES + CITY_COLUMNS
+
+
+def model_matrix(table: pd.DataFrame) -> pd.DataFrame:
+    """FEATURES + the city as 0/1 columns: the input table of every model (training and predict.py)."""
+    cities = pd.DataFrame({col: (table["location"] == c).astype(float) for c, col in zip(CITIES, CITY_COLUMNS)},
+                          index=table.index)
+    return pd.concat([table[FEATURES], cities], axis=1)

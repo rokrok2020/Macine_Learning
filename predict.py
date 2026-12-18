@@ -23,7 +23,7 @@ import joblib
 import pandas as pd
 
 from data_collection import LOCATIONS, collect
-from features import FEATURES, LOOKBACK_DAYS, make_features
+from features import FEATURES, LOOKBACK_DAYS, make_features, model_matrix
 from sensing import sense
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -50,7 +50,7 @@ def predict(start_date: str, end_date: str, out_csv: str = "predictions.csv") ->
     usable = table[FEATURES].notna().all(axis=1)
     table["prediction"] = FALLBACK
     if usable.any():
-        table.loc[usable, "prediction"] = model.predict(table.loc[usable, FEATURES]).astype(int)
+        table.loc[usable, "prediction"] = model.predict(model_matrix(table.loc[usable])).astype(int)
 
     out = pd.DataFrame({"id": table["location"] + "_" + table["date"].dt.strftime("%Y-%m-%d"),
                         "prediction": table["prediction"].astype(int)})

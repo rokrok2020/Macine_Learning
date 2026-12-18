@@ -1,6 +1,26 @@
 Group: 61
 
-# Machine Learning 364-1-1811 - Project Part A
+# Machine Learning 364-1-1811 - Project Part B (built on Part A)
+
+**Python 3.11.** Run command for the final predictions:
+```
+python predict.py --start YYYY-MM-DD --end YYYY-MM-DD --out predictions.csv
+```
+
+## Part B files (work in progress, branch `part-b`)
+| File | Role |
+|---|---|
+| `features.py` | Data preparation as one function, `make_features` (same steps as Part A's `prepare_features`; missing values now filled from the past only: last known value of the city, then the training-set median of the city). Used by the notebook and by `predict.py`. |
+| `training_common.py` | Shared settings of every model: time split (validation = 24.11.2025-23.11.2026), tuning folds inside the training set, metric (accuracy), evaluation and baselines. |
+| `model_training.ipynb` | Section 1: rebuilds `final_dataset.csv`, the split, the folds, the metric and the training period. Model sections follow. |
+| `predict.py` | Downloads the test range into `test/`, runs sensing -> features -> saved model, writes `id,prediction`. |
+| `models/` | `city_medians.csv` (training-set medians for missing values); the trained model will be saved here. |
+
+Data now ends on **2026-11-24** (the last day allowed), and all raw files were downloaded again because Open-Meteo re-computed `sunshine_duration` for every year since the Part A download.
+
+---
+
+# Part A
 Binary classification of **RainTomorrow**: will at least 1.0 mm of precipitation fall
 tomorrow, in one of 6 cities, based on today's daily weather from the
 Open-Meteo Historical Weather API.
