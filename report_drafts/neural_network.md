@@ -1,6 +1,6 @@
 # Neural Networks - טיוטה לדו״ח (חלק ב׳)
 
-> המספרים מ־`nb_neural_network.ipynb`. היקף מתוכנן: כ־1.3 עמודים, כולל שני איורים בחצי רוחב זה לצד זה (`figures/nn_epochs.png` ו־`figures/nn_grid_architecture_alpha.png`).
+> המספרים מ־`model_training.ipynb` (סעיף 3). היקף מתוכנן: כ־1.3 עמודים, כולל שני איורים בחצי רוחב זה לצד זה (`figures/nn_epochs.png` ו־`figures/nn_grid_architecture_alpha.png`).
 
 ## 1. הכנת הנתונים
 

@@ -2,25 +2,54 @@ Group: 61
 
 # Machine Learning 364-1-1811 - Project Part B (built on Part A)
 
-**Python 3.11.** Run command for the final predictions:
+Predicts **RainTomorrow** (at least 1.0 mm of precipitation tomorrow) for London, New York, Sydney, Berlin, Tokyo and Vancouver from today's daily weather (Open-Meteo Historical Weather API).
+
+## Python version and run command
+- **Python 3.11.** Install the pinned packages in a clean environment:
+  ```
+  python3.11 -m venv .venv
+  .venv/bin/pip install -r requirements.txt          # Windows: .venv\Scripts\pip install -r requirements.txt
+  ```
+- **Final predictions** (no training; loads `models/model.joblib`):
+  ```
+  python predict.py --start YYYY-MM-DD --end YYYY-MM-DD --out predictions.csv
+  ```
+  Downloads the 6 locations for the range (plus 7 earlier days, used only to fill missing values from the past) into `test/`, runs sensing -> `make_features` -> the saved model, and writes `id,prediction` with one row for every location and day (`id` = `<location>_<YYYY-MM-DD>`, local date, `timezone=auto`). A day without any data gets 0 (the majority class). The download never asks for a day after the last one the API accepts.
+
+## Pipeline
 ```
-python predict.py --start YYYY-MM-DD --end YYYY-MM-DD --out predictions.csv
+Open-Meteo API -> data_collection.py -> data/raw/<city>/*.json
+               -> sensing.py         -> data/raw/sensed_data.csv
+               -> model_training.ipynb (features.py) -> data/processed/final_dataset.csv, models/
+predict.py: data_collection.collect -> sensing.sense -> features.make_features -> models/model.joblib
 ```
 
-## Part B files (work in progress, branch `part-b`)
+## Files
 | File | Role |
 |---|---|
-| `features.py` | Data preparation as one function, `make_features` (same steps as Part A's `prepare_features`; missing values now filled from the past only: last known value of the city, then the training-set median of the city). Used by the notebook and by `predict.py`. |
-| `training_common.py` | Shared settings of every model: time split (validation = 24.11.2025-23.11.2026), tuning folds inside the training set, metric (accuracy), evaluation and baselines. |
-| `model_training.ipynb` | Section 1: rebuilds `final_dataset.csv`, the split, the folds, the metric and the training period. Model sections follow. |
-| `predict.py` | Downloads the test range into `test/`, runs sensing -> features -> saved model, writes `id,prediction`. |
-| `models/` | `city_medians.csv` (training-set medians for missing values); the trained model will be saved here. |
+| `data_collection.py` | Downloads the raw JSON (one request per city and year, 2010-01-01 to **2026-11-24**, the last day allowed). `collect(start, end, folder)` is also used by `predict.py`. |
+| `sensing.py` | Merges the raw JSON files of a folder into one table (city taken from the coordinates). |
+| `features.py` | All data preparation in one function, `make_features`, used by the notebook and by `predict.py`. Same steps as Part A, except missing values, which are now filled from the past only: the last known value of the city (up to 3 days), then the city median of the **training set** (`models/city_medians.csv`). |
+| `training_common.py` | Shared setup of every model: time split, tuning folds inside the training set, metric, evaluation, baselines. |
+| `ensemble.py` | `SoftVote`, the averaging ensemble of the chosen model (must be importable to load the model). |
+| `model_training.ipynb` | Sections 1-7 of the report, with outputs: rebuilding `final_dataset.csv`, split and folds, decision tree, neural network, K-Means, naive Bayes, the extra Gradient Boosting model, comparison, and the chosen model (saved to `models/model.joblib`). Running it from the top recreates every result and file. |
+| `predict.py` | Final predictions (see above). |
+| `models/` | `model.joblib` (chosen model), `city_medians.csv`, and `candidates/` (each tuned model). |
+| `dataset_creation.ipynb` | Part A notebook (data understanding and preparation). |
 
-Data now ends on **2026-11-24** (the last day allowed), and all raw files were downloaded again because Open-Meteo re-computed `sunshine_duration` for every year since the Part A download.
+## Key decisions of Part B
+- **Split by time:** validation = 24.11.2025 to 23.11.2026 (last 12 months), training = 1.1.2010 to 23.11.2025. Hyper-parameters are tuned only on three forward-chaining yearly folds inside the training set (`time_folds`).
+- **Metric:** accuracy (the metric of the final predictions), with AUC, recall, precision and F1 reported next to it.
+- **Training period:** all years from 2010 (better than from 2017 on the folds).
+- **Chosen model:** the average of the predicted rain probabilities of a tuned Gradient Boosting model and a tuned neural network (MLP 128-64), chosen among the models tied on mean fold accuracy (within 0.005 of the best, 0.738) by the highest fold AUC (0.798); validation accuracy 0.733, AUC 0.786. The final model is trained again on all labelled days (to 2026-11-23).
+- **Data refresh:** all raw files were downloaded again for Part B, because Open-Meteo had re-computed `sunshine_duration` since the Part A download (precipitation and the target did not change).
 
 ---
 
-# Part A
+# Part A (for reference)
+
+> For Part B, `final_dataset.csv` is rebuilt by `model_training.ipynb` (section 1.1). Re-running the Part A notebook `dataset_creation.ipynb` would overwrite it with the Part A version.
+
 Binary classification of **RainTomorrow**: will at least 1.0 mm of precipitation fall
 tomorrow, in one of 6 cities, based on today's daily weather from the
 Open-Meteo Historical Weather API.
