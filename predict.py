@@ -26,6 +26,7 @@ import pandas as pd
 
 from data_collection import LOCATIONS, collect
 from features import FEATURES, LOOKBACK_DAYS, make_features, model_matrix
+import ensemble  # noqa: F401  (the saved model may be an ensemble.SoftVote; joblib needs the class importable)
 from sensing import sense
 
 BASE_DIR = Path(__file__).resolve().parent
