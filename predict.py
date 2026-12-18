@@ -17,6 +17,8 @@
 from __future__ import annotations
 
 import argparse
+import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 import joblib
@@ -32,11 +34,28 @@ MODEL_DIR = BASE_DIR / "models"
 FALLBACK = 0
 
 
+def download(fetch_start: str, end, raw_dir: Path) -> None:
+    """collect() for [fetch_start, end], never past the last day the API accepts.
+
+    The archive refuses an end_date after today (HTTP 400, "out of allowed range"). If the
+    requested range reaches past it, the download stops at the last allowed day, and the
+    days after it get rows with FALLBACK predictions instead of the whole run failing.
+    """
+    fetch_end = min(end, datetime.now(timezone.utc).date())
+    try:
+        collect(fetch_start, fetch_end.isoformat(), raw_dir)
+    except ValueError as exc:  # HTTP 400: read the allowed range from the message and try once more
+        allowed = re.findall(r"\d{4}-\d{2}-\d{2}", str(exc))
+        if not allowed or allowed[-1] >= fetch_end.isoformat():
+            raise
+        collect(fetch_start, allowed[-1], raw_dir)
+
+
 def predict(start_date: str, end_date: str, out_csv: str = "predictions.csv") -> pd.DataFrame:
     start, end = pd.Timestamp(start_date), pd.Timestamp(end_date)
     fetch_start = (start - pd.Timedelta(days=LOOKBACK_DAYS)).date().isoformat()
     raw_dir = BASE_DIR / "test" / f"{start.date()}_{end.date()}"
-    collect(fetch_start, end.date().isoformat(), raw_dir)
+    download(fetch_start, end.date(), raw_dir)
 
     medians = pd.read_csv(MODEL_DIR / "city_medians.csv", index_col="location")
     features = make_features(sense(raw_dir), medians)
