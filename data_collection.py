@@ -3,7 +3,7 @@ Historical Weather API and store the raw responses.
 
 Design decisions (each one maps to a requirement of the assignment):
 - Chunking: one GET request per (location, calendar year). 6 cities x 17 years
-  (2010-01-01 to 2026-11-09) = 102 requests. Yearly chunks keep each response small and
+  (2010-01-01 to 2026-11-24) = 102 requests. Yearly chunks keep each response small and
   let an interrupted run resume from the last missing year.
 - Storage: each response is saved to data/raw/<city>/<city>_<start>_<end>.json
   exactly as received from the server (raw bytes, no parsing / re-writing).
@@ -54,9 +54,9 @@ MAX_WAIT_SECONDS = 15 * 60
 # every city. The model will be tested on future dates, so recent years matter.
 START_DATE = date(2010, 1, 1)
 # Fixed end date, so every run reproduces exactly the same dataset.
-# (The archive is published with a delay of a few days, so the end date was
-# set about a week before the collection date, 2026-11-16.)
-END_DATE = date(2026, 11, 9)
+# Part B: extended from 2026-11-09 (Part A) to 2026-11-24, the last day the
+# assignment allows for training and validation data (Part A submission date).
+END_DATE = date(2026, 11, 24)
 
 # City name -> (latitude, longitude). The API snaps these to the nearest grid cell.
 LOCATIONS = {
@@ -85,8 +85,8 @@ REQUIRED_VARIABLES = [
 # Optional extra variables (allowed by the assignment). Each one is physically
 # related to rain formation: moisture (humidity, dew point), weather systems
 # (pressure), clouds / sunshine / radiation, wind gusts (storms), evaporation.
-# NOTE: the example raw file published with the assignment holds only REQUIRED_VARIABLES, so the test files of
-# Part B may not contain these. They are kept in the dataset; the notebook measures the cost of dropping them.
+# Part B: predict.py downloads the test days itself with this same list, so these variables are
+# available at prediction time too.
 EXTRA_VARIABLES = [
     "relative_humidity_2m_mean",
     "dew_point_2m_mean",
@@ -243,16 +243,22 @@ def fetch(session: requests.Session, limiter: RateLimiter, params: dict) -> byte
 # --- Main loop ---------------------------------------------------------------
 
 
-def collect() -> None:
-    """Download every missing (city, year) file into data/raw/<city>/."""
+def collect(start: date | str = START_DATE, end: date | str = END_DATE, raw_dir: Path = RAW_DIR) -> None:
+    """Download every missing (city, year) file for [start, end] into raw_dir/<city>/.
+
+    Default: the training range into data/raw/. predict.py calls it with the test
+    range and the folder test/<start>_<end>/.
+    """
+    start, end = date.fromisoformat(str(start)), date.fromisoformat(str(end))
+    raw_dir = Path(raw_dir)
     limiter = RateLimiter()
     downloaded = skipped = 0
 
     with requests.Session() as session:
         for location, (lat, lon) in LOCATIONS.items():
-            city_dir = RAW_DIR / location
+            city_dir = raw_dir / location
             city_dir.mkdir(parents=True, exist_ok=True)
-            for chunk_start, chunk_end in year_chunks(START_DATE, END_DATE):
+            for chunk_start, chunk_end in year_chunks(start, end):
                 out = city_dir / f"{location}_{chunk_start}_{chunk_end}.json"
                 if already_downloaded(out):  # caching: never download the same file twice
                     skipped += 1
@@ -273,7 +279,7 @@ def collect() -> None:
                     print(f"API quota exhausted (retry in ~{hours:.1f}h). "
                           f"downloaded={downloaded}, skipped={skipped}. "
                           "Run again later - existing files are kept.")
-                    return
+                    raise
                 # Write to a temp file and rename, so a crash never leaves a broken JSON.
                 tmp = out.with_suffix(".json.part")
                 tmp.write_bytes(content)
@@ -287,4 +293,7 @@ def collect() -> None:
 
 
 if __name__ == "__main__":
-    collect()
+    try:
+        collect()
+    except QuotaExhausted:
+        pass  # message already printed; run again later, existing files are kept

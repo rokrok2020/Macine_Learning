@@ -25,3 +25,7 @@ Thumbs.db
 *.log
 *.tmp
 *_log.txt
+
+# Part B: test downloads and prediction outputs are not submitted
+test/
+predictions*.csv

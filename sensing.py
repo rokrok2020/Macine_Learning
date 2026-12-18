@@ -7,7 +7,7 @@ Output: data/raw/sensed_data.csv  - one row per (location, date), columns =
 - No API calls are made here; only local files are read.
 - The location is taken from the coordinates stored inside each JSON
   (nearest known city), not from the file name. This way the same code also
-  works on the raw JSON test files of Part B, whatever their names are.
+  works on the raw JSON test files of Part B (test/), whatever their names are.
 - Duplicates by (location, date) are removed, e.g. if two files overlap.
 
 Run:  python sensing.py
@@ -64,6 +64,13 @@ def build_sensed_table(raw_dir: Path = RAW_DIR) -> pd.DataFrame:
     df = df.drop_duplicates(subset=["location", "date"], keep="first")
     df = df.sort_values(["location", "date"]).reset_index(drop=True)
     print(f"Read {len(files)} files, {before} rows, removed {before - len(df)} duplicates")
+    return df
+
+
+def sense(raw_dir: Path = RAW_DIR) -> pd.DataFrame:
+    """Sensed table with a real date column (used by predict.py on the test/ folder)."""
+    df = build_sensed_table(Path(raw_dir))
+    df["date"] = pd.to_datetime(df["date"])
     return df
 
 
