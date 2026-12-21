@@ -29,3 +29,6 @@ Thumbs.db
 # Part B: test downloads and prediction outputs are not submitted
 test/
 predictions*.csv
+
+# Submission zip (built by make_submission.py)
+Group_*.zip
