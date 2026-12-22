@@ -40,13 +40,15 @@ predict.py: data_collection.collect -> sensing.sense -> features.make_features -
 ## Key decisions of Part B
 - **Split by time:** validation = 24.11.2025 to 23.11.2026 (last 12 months), training = 1.1.2010 to 23.11.2025. Hyper-parameters are tuned only on three forward-chaining yearly folds inside the training set (`time_folds`).
 - **Metric:** accuracy (the metric of the final predictions), with AUC, recall, precision and F1 reported next to it.
-- **Training period:** all years from 2010 (better than from 2017 on the folds).
+- **Training period:** all years from 2010 (slightly better on average than from 2017 on the folds, 0.733 against 0.729).
 - **Chosen model:** the average of the predicted rain probabilities of a tuned Gradient Boosting model and a tuned neural network (MLP 128-64), chosen among the models tied on mean fold accuracy (within 0.005 of the best, 0.738) by the highest fold AUC (0.798); validation accuracy 0.733, AUC 0.786. The final model is trained again on all labelled days (to 2026-11-23).
 - **Data refresh:** all raw files were downloaded again for Part B, because Open-Meteo had re-computed `sunshine_duration` since the Part A download (precipitation and the target did not change).
 
 ---
 
 # Part A (for reference)
+
+> This section describes the project as submitted in Part A. The dates, row counts and fill of missing values that changed in Part B are marked; where the two differ, the Part B text above is the current one.
 
 > For Part B, `final_dataset.csv` is rebuilt by `model_training.ipynb` (section 1.1). Re-running the Part A notebook `dataset_creation.ipynb` would overwrite it with the Part A version.
 
@@ -80,14 +82,14 @@ Open-Meteo API -> data_collection.py -> data/raw/<city>/*.json
 ## Files
 | File | Role |
 |---|---|
-| `data_collection.py` | One GET per (location, calendar year) for the fixed range 2010-01-01 to 2026-11-09, saved to `data/raw/<city>/`. Saves each response byte-for-byte via a temp file, so an interrupted run never leaves a broken JSON. Skips files that already exist and are complete, so nothing is downloaded twice (a damaged file is downloaded again). Counts every request (retries included) and waits before 5,000/hour or 10,000/24h. Retries on HTTP 429, 5xx, network errors and broken responses; stops on HTTP 400 (the request must be fixed). If the API asks to wait more than 15 minutes (daily quota used up), it stops and can simply be re-run later. |
+| `data_collection.py` | One GET per (location, calendar year) for the fixed range 2010-01-01 to 2026-11-24 (Part A: to 2026-11-09), saved to `data/raw/<city>/`. Saves each response byte-for-byte via a temp file, so an interrupted run never leaves a broken JSON. Skips files that already exist and are complete, so nothing is downloaded twice (a damaged file is downloaded again). Counts every request (retries included) and waits before 5,000/hour or 10,000/24h. Retries on HTTP 429, 5xx, network errors and broken responses; stops on HTTP 400 (the request must be fixed). If the API asks to wait more than 15 minutes (daily quota used up), it stops and can simply be re-run later. |
 | `sensing.py` | Reads all `data/raw/<city>/*.json`, identifies the location from the coordinates inside the JSON (nearest city), adds `location` and `date`, removes duplicates by `location + date`, saves `data/raw/sensed_data.csv`. Makes no API calls. |
 | `dataset_creation.ipynb` | Data understanding, prior probabilities, feature relationships, data quality checks, data preparation and creation of `RainTomorrow`. Saved with outputs and figures. |
 | `requirements.txt` | Pinned package versions. |
 
 ## Data
 - **Locations:** London, New York, Sydney, Berlin, Tokyo, Vancouver.
-- **Period:** 2010-01-01 to 2026-11-09 (fixed, for reproducibility). All years are kept in `final_dataset.csv`, together with the `date` column. The source model of the data changed in 2017 and in November 2024 (documented in the notebook); the training period will be chosen in Part B by validation on the most recent months.
+- **Period:** 2010-01-01 to 2026-11-24 (Part A: to 2026-11-09; fixed, for reproducibility). All years are kept in `final_dataset.csv`, together with the `date` column. The source model of the data changed in 2017 and in November 2024 (documented in the notebook); the training period will be chosen in Part B by validation on the most recent months.
 - **Required daily variables (10):** `weather_code`, `temperature_2m_max`, `temperature_2m_min`,
   `temperature_2m_mean`, `apparent_temperature_mean`, `precipitation_sum`, `rain_sum`,
   `precipitation_hours`, `wind_speed_10m_max`, `wind_direction_10m_dominant`.
@@ -100,14 +102,14 @@ Open-Meteo API -> data_collection.py -> data/raw/<city>/*.json
 - **Target:** within each location, sorted by date,
   `RainTomorrow = 1` if the next day's `precipitation_sum >= 1.0` mm, else `0`.
   The last day of each location is removed. No next-day information is used as a feature.
-- **Final dataset** (`data/processed/final_dataset.csv`, 36,936 rows, 22 columns): `location`, `date`,
+- **Final dataset** (`data/processed/final_dataset.csv`, 37,026 rows, 22 columns; Part A: 36,936 rows): `location`, `date`,
   19 features and the target. Prepared by `prepare_features` in the notebook (the same function will be
   applied to the raw test files in Part B): `weather_code` -> its rank (0-12), `wind_direction_10m_dominant`
   -> `wind_dir_sin`, `wind_dir_cos`, new `month_sin`, `month_cos`, one impossible mean temperature corrected,
-  missing values filled with the training median of the same city (none in the training data),
+  missing values filled with the median of the same city (none in the training data; Part B fills from the past only, see `features.py` above),
   and `rain_sum` and `apparent_temperature_mean` removed (near copies of `precipitation_sum` and `temperature_2m_mean`).
 
-## How to run (Python 3.10-3.13)
+## How to run Part A (Python 3.11)
 Run all commands from the project folder.
 
 Windows (PowerShell):
