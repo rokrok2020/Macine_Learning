@@ -20,7 +20,7 @@ ZIP_PATH = BASE_DIR / f"Group_{GROUP}.zip"
 REPORT_NAME = f"report_group_{GROUP}.pdf"
 
 # Tracked files that are not part of the submission
-EXCLUDE_PREFIXES = ("report_drafts/",)  # working drafts; the notebook re-creates the figures folder itself
+EXCLUDE_PREFIXES = ("report_drafts/", "hourly_experiment/")  # working drafts; the notebook re-creates the figures folder itself
 EXCLUDE_FILES = {
     ".gitignore",
     "make_submission.py",
@@ -33,6 +33,7 @@ REQUIRED = [
     "final_dataset.csv",
     "model_training.ipynb",
     "predict.py",
+    "models/model_evening.joblib",
     "models/model.joblib",
     "models/city_medians.csv",
     "requirements.txt",

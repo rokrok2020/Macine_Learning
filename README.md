@@ -10,17 +10,18 @@ Predicts **RainTomorrow** (at least 1.0 mm of precipitation tomorrow) for London
   python3.11 -m venv .venv
   .venv/bin/pip install -r requirements.txt          # Windows: .venv\Scripts\pip install -r requirements.txt
   ```
-- **Final predictions** (no training; loads `models/model.joblib`):
+- **Final predictions** (no training; loads `models/model_evening.joblib`, and `models/model.joblib` as a backup):
   ```
   python predict.py --start YYYY-MM-DD --end YYYY-MM-DD --out predictions.csv
   ```
-  Downloads the 6 locations for the range (plus 7 earlier days, used only to fill missing values from the past) into `test/`, runs sensing -> `make_features` -> the saved model, and writes `id,prediction` with one row for every location and day (`id` = `<location>_<YYYY-MM-DD>`, local date, `timezone=auto`). A day without any data gets 0 (the majority class). The download never asks for a day after the last one the API accepts.
+  Downloads the 6 locations for the range (plus 7 earlier days, used only to fill missing values from the past) into `test/`, daily and hourly data, runs sensing -> features -> the saved model, and writes `id,prediction` with one row for every location and day (`id` = `<location>_<YYYY-MM-DD>`, local date, `timezone=auto`). A day without hourly data is predicted by the backup model (daily data only). A day without any data gets 0 (the majority class). The download never asks for a day after the last one the API accepts.
 
 ## Pipeline
 ```
 Open-Meteo API -> data_collection.py -> data/raw/<city>/*.json
                -> sensing.py         -> data/raw/sensed_data.csv
                -> model_training.ipynb (features.py) -> data/processed/final_dataset.csv, models/
+               (hourly data: data/raw_hourly/<city>/*.json -> section 7.2 -> ten end-of-day columns)
 predict.py: data_collection.collect -> sensing.sense -> features.make_features -> models/model.joblib
 ```
 
@@ -28,13 +29,14 @@ predict.py: data_collection.collect -> sensing.sense -> features.make_features -
 | File | Role |
 |---|---|
 | `data_collection.py` | Downloads the raw JSON (one request per city and year, 2010-01-01 to **2026-11-24**, the last day allowed). `collect(start, end, folder)` is also used by `predict.py`. |
+| `data/raw_hourly/` | Hourly data of the same cities and dates, used only for the end-of-day features of the final model. |
 | `sensing.py` | Merges the raw JSON files of a folder into one table (city taken from the coordinates). |
 | `features.py` | All data preparation in one function, `make_features`, used by the notebook and by `predict.py`. Same steps as Part A, except missing values, which are now filled from the past only: the last known value of the city (up to 3 days), then the city median of the **training set** (`models/city_medians.csv`). |
 | `training_common.py` | Shared setup of every model: time split, tuning folds inside the training set, metric, evaluation, baselines. |
 | `ensemble.py` | `SoftVote`, the averaging ensemble of the chosen model (must be importable to load the model). |
 | `model_training.ipynb` | Sections 1-7 of the report, with outputs: rebuilding `final_dataset.csv`, split and folds, decision tree, neural network, K-Means, naive Bayes, the extra Gradient Boosting model, comparison, and the chosen model (saved to `models/model.joblib`). Running it from the top recreates every result and file; only the Gradient Boosting search (section 6.0) may pick a slightly different configuration when `final_dataset.csv` is rebuilt on another operating system (the last digit of the sine and cosine columns differs), with the same validation accuracy and the same final choice. `models/model.joblib` is the model of the saved run. |
 | `predict.py` | Final predictions (see above). |
-| `models/` | `model.joblib` (chosen model), `city_medians.csv`, and `candidates/` (each tuned model). |
+| `models/` | `model.joblib` (daily GB + NN, now the backup), `model_evening.joblib` (the final model), `city_medians.csv`, and `candidates/` (each tuned model). |
 | `dataset_creation.ipynb` | Part A notebook (data understanding and preparation). |
 
 ## Key decisions of Part B
@@ -42,6 +44,7 @@ predict.py: data_collection.collect -> sensing.sense -> features.make_features -
 - **Metric:** accuracy (the metric of the final predictions), with AUC, recall, precision and F1 reported next to it.
 - **Training period:** all years from 2010 (slightly better on average than from 2017 on the folds, 0.733 against 0.729).
 - **Chosen model:** the average of the predicted rain probabilities of a tuned Gradient Boosting model and a tuned neural network (MLP 128-64), chosen among the models tied on mean fold accuracy (within 0.005 of the best, 0.738) by the highest fold AUC (0.798); validation accuracy 0.733, AUC 0.786. The final model is trained again on all labelled days (to 2026-11-23).
+- **End-of-day features (final model only, section 7.2):** ten features of the last hours of the day from hourly data (rain, cloud, pressure, humidity, wind). With the same models and settings: mean fold accuracy 0.737 -> 0.775, validation 0.733 -> 0.766 (AUC 0.786 -> 0.837). `final_dataset.csv` holds them as its last ten columns (32 columns in all).
 - **Data refresh:** all raw files were downloaded again for Part B, because Open-Meteo had re-computed `sunshine_duration` since the Part A download (precipitation and the target did not change).
 
 ---
