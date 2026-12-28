@@ -2,6 +2,8 @@
 about to arrive, when the wind there blows towards the city? Four points per city, hourly, 2017-01-01 to 2025-11-23 (training period only).
 
     python hourly_experiment/nearby.py            download, then compare on the folds
+    python hourly_experiment/nearby.py --rest     download the other years (2010-2016, 2025-11-24 to 2026-11-24), then
+                                                  compare on the same folds with training from 2010
 
 Fixed before running: the points, the features, and the rule (gain of at least 0.005 and a gain in every fold).
 Both arms train from 2017, with the same folds, settings and seeds. Times are the local time of the CITY.
@@ -51,10 +53,10 @@ def towards_city(city, name, speed, direction):
     return speed * np.cos(np.deg2rad(direction + 180) - bearing)
 
 
-def download():
+def download(chunks):
     limiter = dc.RateLimiter()
     with requests.Session() as session:
-        for start, end in dc.year_chunks(START, END)[::-1]:            # newest years first
+        for start, end in chunks:
             for city, (lat, lon) in dc.LOCATIONS.items():
                 for name in POINTS:
                     folder = RAW / city / name
@@ -77,7 +79,7 @@ def download():
                     tmp.write_bytes(content)
                     tmp.replace(out)
                     time.sleep(dc.PAUSE_BETWEEN_REQUESTS)
-            print(f"{time.strftime('%H:%M')} {start.year} ready", flush=True)
+            print(f"{time.strftime('%H:%M')} {start} to {end} ready", flush=True)
 
 
 def features():
@@ -108,9 +110,9 @@ def fit(key, model, X, y, tr, te):
     return key, clone(model).fit(X.iloc[tr], y.iloc[tr]).predict_proba(X.iloc[te])[:, 1]
 
 
-def compare():
+def compare(first=START, output="nearby_results.csv"):
     t, _ = tc.load_split()
-    t = t[t["date"] >= str(START)].reset_index(drop=True)
+    t = t[t["date"] >= str(first)].reset_index(drop=True)
     n, near = len(t), features()
     t = t.merge(near, on=["location", "date"], how="left", validate="one_to_one")
     names = [c for c in near if c not in ("location", "date")]
@@ -150,7 +152,7 @@ def compare():
         rows.append(r)
     res = pd.DataFrame(rows).set_index("nearby points").T
     res["gain"] = res["points + wind"] - res["without"]          # the rule is applied to this arm
-    res.round(4).to_csv(BASE / "hourly_experiment" / "nearby_results.csv")
+    res.round(4).to_csv(BASE / "hourly_experiment" / output)
     print(res.round(4).to_string())
     print(pd.DataFrame(city).round(3).to_string())
     ok = res.loc["mean fold", "gain"] >= 0.005 and all(res.loc[f"fold {k}", "gain"] > 0 for k in (1, 2, 3))
@@ -158,5 +160,12 @@ def compare():
 
 
 if __name__ == "__main__":
-    download()
-    compare()
+    if "--rest" in sys.argv:
+        download(dc.year_chunks(date(2025, 11, 24), dc.END_DATE)[::-1] + dc.year_chunks(dc.START_DATE, date(2016, 12, 31))[::-1])
+        days = features().groupby("location")["date"].agg(["min", "max", "size", "nunique"])
+        print(days.to_string())
+        assert (days["size"] == days["nunique"]).all() and (days["size"] == (dc.END_DATE - dc.START_DATE).days + 1).all()
+        compare(dc.START_DATE, "nearby_results_from_2010.csv")
+    else:
+        download(dc.year_chunks(START, END)[::-1])            # newest years first
+        compare()
