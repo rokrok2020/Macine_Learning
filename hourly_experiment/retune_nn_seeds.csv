@@ -1,0 +1,7 @@
+config,mean of 5 seeds,std
+old settings,0.7736,0.0011
+"{'mlp__learning_rate_init': 0.001, 'mlp__batch_size': 200, 'mlp__activation': 'relu', 'mlp__alpha': 1.0, 'mlp__hidden_layer_sizes': (64, 64, 32)}",0.7758,0.0015
+"{'mlp__learning_rate_init': 0.001, 'mlp__batch_size': 200, 'mlp__activation': 'relu', 'mlp__alpha': 0.1, 'mlp__hidden_layer_sizes': (16,)}",0.7735,0.002
+"{'mlp__learning_rate_init': 0.001, 'mlp__batch_size': 200, 'mlp__activation': 'relu', 'mlp__alpha': 0.01, 'mlp__hidden_layer_sizes': (32,)}",0.7737,0.0019
+"{'mlp__learning_rate_init': 0.001, 'mlp__batch_size': 200, 'mlp__activation': 'relu', 'mlp__alpha': 0.0001, 'mlp__hidden_layer_sizes': (32,)}",0.7733,0.0021
+"{'mlp__learning_rate_init': 0.0003, 'mlp__batch_size': 200, 'mlp__activation': 'relu', 'mlp__alpha': 1.0, 'mlp__hidden_layer_sizes': (64, 64, 32)}",0.7747,0.002
