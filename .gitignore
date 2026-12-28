@@ -34,3 +34,9 @@ predictions*.csv
 Group_*.zip
 
 hourly_experiment/*.pkl
+
+# Nearby-points experiment: raw downloads stay local
+data/raw_nearby/
+
+# Cloud-layer experiment: raw downloads stay local
+data/raw_layers/
