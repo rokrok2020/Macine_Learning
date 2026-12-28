@@ -74,6 +74,24 @@ def sense(raw_dir: Path = RAW_DIR) -> pd.DataFrame:
     return df
 
 
+def sense_hourly(raw_dir: Path) -> pd.DataFrame:
+    """Hourly raw JSON files -> one row per (location, date, hour), local time. Used for the end-of-day features."""
+    files = sorted(Path(raw_dir).rglob("*.json"))
+    if not files:
+        raise FileNotFoundError(f"No hourly JSON files in {raw_dir}.")
+    parts = []
+    for path in files:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        part = pd.DataFrame(payload["hourly"])
+        part.insert(0, "location", nearest_location(payload["latitude"], payload["longitude"]))
+        parts.append(part)
+    df = pd.concat(parts, ignore_index=True)
+    time = pd.to_datetime(df.pop("time"))
+    df["date"], df["hour"] = time.dt.normalize(), time.dt.hour
+    df = df.drop_duplicates(subset=["location", "date", "hour"], keep="first")
+    return df.sort_values(["location", "date", "hour"]).reset_index(drop=True)
+
+
 if __name__ == "__main__":
     table = build_sensed_table()
     table.to_csv(OUTPUT, index=False)

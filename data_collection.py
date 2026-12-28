@@ -11,6 +11,8 @@ Design decisions (each one maps to a requirement of the assignment):
   lengths) is skipped, so re-running never downloads the same data twice and a
   damaged file is downloaded again. Files are written to a temporary file and
   renamed only when complete, so a crash never leaves a broken JSON.
+- Hourly data (Part B): the same requests with HOURLY_VARIABLES instead of the daily ones, saved to
+  data/raw_hourly/. They are used only for the end-of-day features of the final model.
 - Rate limiting: every request (including retries) is counted in two sliding
   windows, and the loop sleeps before exceeding 5,000 requests/hour or
   10,000 requests/24h.
@@ -39,6 +41,7 @@ import requests
 ENDPOINT = "https://archive-api.open-meteo.com/v1/archive"
 BASE_DIR = Path(__file__).resolve().parent
 RAW_DIR = BASE_DIR / "data" / "raw"
+RAW_HOURLY_DIR = BASE_DIR / "data" / "raw_hourly"
 
 HOURLY_LIMIT = 5_000
 DAILY_LIMIT = 10_000
@@ -99,6 +102,17 @@ EXTRA_VARIABLES = [
 ]
 
 DAILY_VARIABLES = REQUIRED_VARIABLES + EXTRA_VARIABLES
+
+# Hourly variables, for the state of the weather in the last hours of the day (features.evening_features)
+HOURLY_VARIABLES = [
+    "precipitation",
+    "cloud_cover",
+    "pressure_msl",
+    "relative_humidity_2m",
+    "wind_speed_10m",
+    "wind_direction_10m",
+]
+VARIABLES = {"daily": DAILY_VARIABLES, "hourly": HOURLY_VARIABLES}
 
 
 # --- Request handling --------------------------------------------------------
@@ -162,23 +176,23 @@ def year_chunks(start: date, end: date) -> list[tuple[date, date]]:
     return chunks
 
 
-def is_complete(payload: dict) -> bool:
-    """True if the response has every requested variable, all with the same length."""
-    if payload.get("error") or "daily" not in payload:
+def is_complete(payload: dict, kind: str = "daily") -> bool:
+    """True if the response has every requested variable, all with the same length. kind: "daily" or "hourly"."""
+    if payload.get("error") or kind not in payload:
         return False
-    daily = payload["daily"]
-    if "time" not in daily:
+    data = payload[kind]
+    if "time" not in data:
         return False
-    n_days = len(daily["time"])
-    return all(var in daily and len(daily[var]) == n_days for var in DAILY_VARIABLES)
+    n_times = len(data["time"])
+    return all(var in data and len(data[var]) == n_times for var in VARIABLES[kind])
 
 
-def already_downloaded(path: Path) -> bool:
+def already_downloaded(path: Path, kind: str = "daily") -> bool:
     """True if the file exists and holds a complete response."""
     if not path.exists():
         return False
     try:
-        return is_complete(json.loads(path.read_text(encoding="utf-8")))
+        return is_complete(json.loads(path.read_text(encoding="utf-8")), kind)
     except (json.JSONDecodeError, OSError):
         return False  # broken or partial file -> download it again
 
@@ -218,7 +232,7 @@ def fetch(session: requests.Session, limiter: RateLimiter, params: dict) -> byte
                 print(f"  invalid JSON in the response, retry {attempt}/{MAX_RETRIES} in {wait_s}s")
                 time.sleep(wait_s)
                 continue
-            if not is_complete(payload):
+            if not is_complete(payload, "hourly" if "hourly" in params else "daily"):
                 raise RuntimeError(f"Incomplete payload: {response.text[:300]}")
             return response.content
 
@@ -243,8 +257,11 @@ def fetch(session: requests.Session, limiter: RateLimiter, params: dict) -> byte
 # --- Main loop ---------------------------------------------------------------
 
 
-def collect(start: date | str = START_DATE, end: date | str = END_DATE, raw_dir: Path = RAW_DIR) -> None:
+def collect(start: date | str = START_DATE, end: date | str = END_DATE, raw_dir: Path = RAW_DIR,
+            kind: str = "daily") -> None:
     """Download every missing (city, year) file for [start, end] into raw_dir/<city>/.
+
+    kind: "daily" or "hourly", the type of variables to request.
 
     Default: the training range into data/raw/. predict.py calls it with the test
     range and the folder test/<start>_<end>/.
@@ -260,7 +277,7 @@ def collect(start: date | str = START_DATE, end: date | str = END_DATE, raw_dir:
             city_dir.mkdir(parents=True, exist_ok=True)
             for chunk_start, chunk_end in year_chunks(start, end):
                 out = city_dir / f"{location}_{chunk_start}_{chunk_end}.json"
-                if already_downloaded(out):  # caching: never download the same file twice
+                if already_downloaded(out, kind):  # caching: never download the same file twice
                     skipped += 1
                     continue
 
@@ -269,7 +286,7 @@ def collect(start: date | str = START_DATE, end: date | str = END_DATE, raw_dir:
                     "longitude": lon,
                     "start_date": chunk_start.isoformat(),
                     "end_date": chunk_end.isoformat(),
-                    "daily": ",".join(DAILY_VARIABLES),
+                    kind: ",".join(VARIABLES[kind]),
                     "timezone": "auto",
                 }
                 try:
@@ -295,5 +312,6 @@ def collect(start: date | str = START_DATE, end: date | str = END_DATE, raw_dir:
 if __name__ == "__main__":
     try:
         collect()
+        collect(raw_dir=RAW_HOURLY_DIR, kind="hourly")
     except QuotaExhausted:
         pass  # message already printed; run again later, existing files are kept

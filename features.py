@@ -125,3 +125,50 @@ def model_matrix(table: pd.DataFrame) -> pd.DataFrame:
     cities = pd.DataFrame({col: (table["location"] == c).astype(float) for c, col in zip(CITIES, CITY_COLUMNS)},
                           index=table.index)
     return pd.concat([table[FEATURES], cities], axis=1)
+
+# --- End-of-day features of the final model (from hourly data) ---------------------------------------------
+
+# At most this many missing hours in a row are filled with the last known hour of the same city
+MAX_FILL_HOURS = 3
+EVENING = ["eve_rain_18_23", "eve_rain_21_23", "eve_wet_hours", "eve_cloud", "p_23", "rh_23", "dp_12_23",
+           "wind_23", "wind_sin_23", "wind_cos_23"]
+
+
+def evening_features(hourly: pd.DataFrame) -> pd.DataFrame:
+    """sense_hourly() table -> the state of the weather at the end of the day, one row per (location, date).
+
+    Day d uses only the hours 00:00-23:00 of day d. In Open-Meteo the rain at hour h is the rain of the
+    hour that ENDS at h, and the daily precipitation_sum is the sum of the values 00:00-23:00. So no rain
+    of the next day (the label) can enter. A day with a longer gap in the evening gets missing values,
+    and predict.py then uses the daily model for it.
+    """
+    key = ["location", "date"]
+    # One row per hour, also for hours the API did not return, so that a gap is seen as a gap
+    index = pd.MultiIndex.from_product([sorted(hourly["location"].unique()),
+                                        pd.date_range(hourly["date"].min(), hourly["date"].max()), range(24)],
+                                       names=key + ["hour"])
+    full = hourly.set_index(key + ["hour"]).reindex(index).astype(float)
+    full = full.groupby(level="location").ffill(limit=MAX_FILL_HOURS)       # from the past only
+    h = {name: full[name].unstack("hour") for name in full.columns}         # rows = days, columns = hours 0-23
+
+    rain, evening, night = h["precipitation"], list(range(18, 24)), list(range(21, 24))
+    angle = np.deg2rad(h["wind_direction_10m"][23])
+    out = pd.DataFrame({
+        "eve_rain_18_23": rain[evening].sum(axis=1, skipna=False),
+        "eve_rain_21_23": rain[night].sum(axis=1, skipna=False),
+        "eve_wet_hours": (rain[evening] >= 0.1).sum(axis=1).where(rain[evening].notna().all(axis=1)),
+        "eve_cloud": h["cloud_cover"][evening].mean(axis=1, skipna=False),
+        "p_23": h["pressure_msl"][23],
+        "rh_23": h["relative_humidity_2m"][23],
+        "dp_12_23": h["pressure_msl"][23] - h["pressure_msl"][12],
+        "wind_23": h["wind_speed_10m"][23],
+        "wind_sin_23": np.sin(angle),
+        "wind_cos_23": np.cos(angle),
+    })
+    # Rounded, so that every operating system gets exactly the same numbers
+    return (out[EVENING].round(4) + 0.0).reset_index()
+
+
+def evening_matrix(table: pd.DataFrame) -> pd.DataFrame:
+    """model_matrix() + the end-of-day features: the 35 inputs of the final model."""
+    return pd.concat([model_matrix(table), table[EVENING]], axis=1)

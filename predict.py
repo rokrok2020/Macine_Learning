@@ -3,12 +3,15 @@
     python predict.py --start 2026-12-01 --end 2026-12-14 --out predictions.csv
 
 1. Downloads the raw data of the 6 locations for [start - LOOKBACK_DAYS, end] into
-   test/<start>_<end>/ with the same code that collected the training data
+   test/<start>_<end>/ (daily) and test/<start>_<end>_hourly/ (hourly) with the same code that collected the training data
    (data_collection.collect). Nothing after `end` is downloaded: the next day's
    precipitation is the label, so fetching it would leak the answer.
-2. sensing -> features (sensing.sense, features.make_features), with the
-   city medians learned from the training set (models/city_medians.csv).
-3. Classification with the saved model (models/model.joblib). No training here.
+2. sensing -> features (make_features for the daily data, evening_features for the hourly data),
+   with the city medians learned from the training set (models/city_medians.csv).
+3. Classification with the saved models. No training here.
+   - models/model_evening.joblib: the final model, daily + end-of-day features.
+   - models/model.joblib: the backup, daily features only. Used for a day without hourly data, or
+     for all days if the hourly download fails, so the run never stops because of it.
 4. Writes out_csv with the header id,prediction: one row for every location and
    every day in [start, end], id = <location>_<YYYY-MM-DD>, prediction = 0/1.
    A day the API returned nothing for still gets a row (see FALLBACK below).
@@ -25,9 +28,9 @@ import joblib
 import pandas as pd
 
 from data_collection import LOCATIONS, collect
-from features import FEATURES, LOOKBACK_DAYS, make_features, model_matrix
+from features import EVENING, FEATURES, LOOKBACK_DAYS, evening_features, evening_matrix, make_features, model_matrix
 import ensemble  # noqa: F401  (the saved model may be an ensemble.SoftVote; joblib needs the class importable)
-from sensing import sense
+from sensing import sense, sense_hourly
 
 BASE_DIR = Path(__file__).resolve().parent
 MODEL_DIR = BASE_DIR / "models"
@@ -35,7 +38,7 @@ MODEL_DIR = BASE_DIR / "models"
 FALLBACK = 0
 
 
-def download(fetch_start: str, end, raw_dir: Path) -> None:
+def download(fetch_start: str, end, raw_dir: Path, kind: str = "daily") -> None:
     """collect() for [fetch_start, end], never past the last day the API accepts.
 
     The archive refuses an end_date after today (HTTP 400, "out of allowed range"). If the
@@ -44,12 +47,23 @@ def download(fetch_start: str, end, raw_dir: Path) -> None:
     """
     fetch_end = min(end, datetime.now(timezone.utc).date())
     try:
-        collect(fetch_start, fetch_end.isoformat(), raw_dir)
+        collect(fetch_start, fetch_end.isoformat(), raw_dir, kind)
     except ValueError as exc:  # HTTP 400: read the allowed range from the message and try once more
         allowed = re.findall(r"\d{4}-\d{2}-\d{2}", str(exc))
         if not allowed or allowed[-1] >= fetch_end.isoformat():
             raise
-        collect(fetch_start, allowed[-1], raw_dir)
+        collect(fetch_start, allowed[-1], raw_dir, kind)
+
+
+def add_evening(table: pd.DataFrame, fetch_start: str, end, raw_dir: Path) -> pd.DataFrame:
+    """Join the end-of-day features; on ANY problem with the hourly data they stay missing (-> backup model)."""
+    try:
+        download(fetch_start, end, raw_dir, kind="hourly")
+        evening = evening_features(sense_hourly(raw_dir))
+        return table.merge(evening, on=["location", "date"], how="left", validate="one_to_one")
+    except Exception as exc:
+        print(f"WARNING: no hourly data ({exc.__class__.__name__}: {str(exc)[:200]}). Using the daily model.")
+        return table.assign(**{name: float("nan") for name in EVENING})
 
 
 def predict(start_date: str, end_date: str, out_csv: str = "predictions.csv") -> pd.DataFrame:
@@ -66,16 +80,22 @@ def predict(start_date: str, end_date: str, out_csv: str = "predictions.csv") ->
                                       names=["location", "date"]).to_frame(index=False)
     table = grid.merge(features, on=["location", "date"], how="left")
 
-    model = joblib.load(MODEL_DIR / "model.joblib")
+    table = add_evening(table, fetch_start, end.date(), raw_dir.with_name(raw_dir.name + "_hourly"))
+
     usable = table[FEATURES].notna().all(axis=1)
+    has_evening = usable & table[EVENING].notna().all(axis=1)
+    daily_only = usable & ~has_evening
     table["prediction"] = FALLBACK
-    if usable.any():
-        table.loc[usable, "prediction"] = model.predict(model_matrix(table.loc[usable])).astype(int)
+    for rows, file, inputs in [(has_evening, "model_evening.joblib", evening_matrix), (daily_only, "model.joblib", model_matrix)]:
+        if rows.any():
+            model = joblib.load(MODEL_DIR / file)
+            table.loc[rows, "prediction"] = model.predict(inputs(table.loc[rows])).astype(int)
 
     out = pd.DataFrame({"id": table["location"] + "_" + table["date"].dt.strftime("%Y-%m-%d"),
                         "prediction": table["prediction"].astype(int)})
     out.to_csv(out_csv, index=False)
-    print(f"Wrote {len(out)} predictions to {out_csv} ({int((~usable).sum())} rows without data -> {FALLBACK})")
+    print(f"Wrote {len(out)} predictions to {out_csv}: {int(has_evening.sum())} by the final model, "
+          f"{int(daily_only.sum())} by the daily backup model, {int((~usable).sum())} without data -> {FALLBACK}")
     return out
 
 
