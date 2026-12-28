@@ -32,3 +32,7 @@ predictions*.csv
 
 # Submission zip (built by make_submission.py)
 Group_*.zip
+
+# Hourly experiment: raw downloads stay local
+data/raw_hourly/
+hourly_experiment/*.pkl
